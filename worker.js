@@ -54,18 +54,13 @@ function collapseRepetitionLoops(text) {
 }
 
 async function createWhisperPipeline(modelId, device, dtype) {
-  const pipe = await pipeline('automatic-speech-recognition', modelId, {
+  return pipeline('automatic-speech-recognition', modelId, {
     device,
     dtype,
     progress_callback: (info) => {
       self.postMessage({ type: 'progress', data: info });
     },
   });
-  // Ensure static generation_config.forced_decoder_ids never overrides language/task options
-  if (pipe?.model?.generation_config) {
-    pipe.model.generation_config.forced_decoder_ids = null;
-  }
-  return pipe;
 }
 
 async function ensureModelLoaded(modelId = DEFAULT_MODEL_ID, preference = 'wasm') {
@@ -185,6 +180,38 @@ self.addEventListener('message', async (event) => {
             : 'বাংলা লেখা তৈরি হচ্ছে (Transcribing live)...',
       });
 
+      if (isBanglaFineTuned) {
+        const sampleRate = 16000;
+        const segmentLen = 20 * sampleRate;
+        const texts = [];
+        for (let offset = 0; offset < audio.length; offset += segmentLen) {
+          const slice = audio.slice(offset, Math.min(offset + segmentLen, audio.length));
+          if (slice.length < sampleRate * 0.25) continue;
+          const segResult = await transcriber(slice, {
+            language: 'bengali',
+            task: 'transcribe',
+          });
+          const segText = collapseRepetitionLoops(segResult?.text || '');
+          if (segText) {
+            texts.push(segText);
+            self.postMessage({
+              type: 'stream',
+              requestId,
+              text: texts.join(' '),
+            });
+          }
+        }
+        self.postMessage({
+          type: 'result',
+          requestId,
+          task: 'transcribe',
+          device: activeDevice,
+          text: collapseRepetitionLoops(texts.join(' ')),
+          chunks: [],
+        });
+        return;
+      }
+
       let streamedText = '';
       let streamer;
       if (typeof WhisperTextStreamer === 'function' && transcriber?.tokenizer) {
@@ -214,8 +241,7 @@ self.addEventListener('message', async (event) => {
         condition_on_previous_text: false,
         compression_ratio_threshold: 2.4,
         no_speech_threshold: 0.6,
-        repetition_penalty: 1.15,
-        return_timestamps: !isBanglaFineTuned,
+        return_timestamps: true,
       };
       if (streamer) {
         options.streamer = streamer;
