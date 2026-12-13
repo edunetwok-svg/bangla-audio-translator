@@ -23,6 +23,7 @@ const els = {
   recordBtnText: document.getElementById('recordBtnText'),
   recordStatus: document.getElementById('recordStatus'),
   micIconRing: document.getElementById('micIconRing'),
+  micModeSelect: document.getElementById('micModeSelect'),
 
   audioPreviewBox: document.getElementById('audioPreviewBox'),
   audioFileName: document.getElementById('audioFileName'),
@@ -68,6 +69,8 @@ const state = {
   recordedChunks: [],
   recordTimerId: null,
   recordStartedAt: 0,
+  speechRecognition: null,
+  shouldKeepListening: false,
   processTimerId: null,
   processStartedAt: 0,
   copyResetTimerId: null,
@@ -545,9 +548,40 @@ async function decodeAndResampleAudio(blobOrFile) {
   source.start(0);
 
   const rendered = await offlineCtx.startRendering();
+  return trimSilence(rendered.getChannelData(0), TARGET_SAMPLE_RATE, decoded.duration);
+}
+
+function trimSilence(samples, sampleRate, originalDuration) {
+  const threshold = 0.008;
+  let maxAbs = 0;
+  let firstActive = -1;
+  let lastActive = -1;
+
+  for (let i = 0; i < samples.length; i++) {
+    const abs = Math.abs(samples[i]);
+    if (abs > maxAbs) maxAbs = abs;
+    if (abs > threshold) {
+      if (firstActive === -1) firstActive = i;
+      lastActive = i;
+    }
+  }
+
+  if (maxAbs < 0.005 || firstActive === -1) {
+    throw new Error('অডিওতে কোনো স্পষ্ট কথা পাওয়া যায়নি (Audio is silent or too quiet).');
+  }
+
+  const pad = Math.floor(0.25 * sampleRate);
+  const start = Math.max(0, firstActive - pad);
+  const end = Math.min(samples.length, lastActive + pad);
+  const trimmed = samples.slice(start, end);
+
+  if (trimmed.length < Math.floor(0.2 * sampleRate)) {
+    throw new Error('অডিওটি খুব ছোট বা নীরব (Audio clip is too short or silent).');
+  }
+
   return {
-    samples: rendered.getChannelData(0),
-    duration: decoded.duration,
+    samples: trimmed,
+    duration: Math.min(originalDuration, trimmed.length / sampleRate),
   };
 }
 
@@ -733,7 +767,111 @@ function setRecordingUI(active) {
     els.micIconRing.classList.remove('ring-4', 'ring-rose-200', 'scale-105');
     els.recordStatus.textContent = 'ক্লিক করে সরাসরি মাইক্রোফোনে বাংলায় বলুন';
   }
+  els.micModeSelect.disabled = active;
   updateControlsAvailability();
+}
+
+function getSpeechRecognitionCtor() {
+  return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+}
+
+function startInstantVoiceTyping() {
+  clearError();
+  const SpeechRecognitionCtor = getSpeechRecognitionCtor();
+  if (!SpeechRecognitionCtor) {
+    showError(
+      'এই ব্রাউজারে Instant Voice Typing নেই — নিচে "Record Clip for Offline AI Model" বেছে নিন।'
+    );
+    return;
+  }
+
+  const recognition = new SpeechRecognitionCtor();
+  recognition.lang = 'bn-BD';
+  recognition.continuous = true;
+  recognition.interimResults = true;
+
+  let finalTranscript = '';
+  state.speechRecognition = recognition;
+  state.shouldKeepListening = true;
+  state.lastResult = null;
+  els.outputText.value = '';
+  els.wordCount.textContent = '0 words';
+  els.segmentsDetails.classList.add('hidden');
+
+  state.recordStartedAt = Date.now();
+  setRecordingUI(true);
+  els.recordStatus.textContent = 'শুনছি… বাংলায় কথা বলুন (0:00)';
+
+  state.recordTimerId = window.setInterval(() => {
+    const secs = (Date.now() - state.recordStartedAt) / 1000;
+    els.recordStatus.textContent = `শুনছি… (${formatDuration(secs)})`;
+  }, 250);
+
+  recognition.addEventListener('result', (event) => {
+    let interim = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const piece = event.results[i]?.[0]?.transcript || '';
+      if (event.results[i].isFinal) {
+        finalTranscript += `${piece.trim()} `;
+      } else {
+        interim += piece;
+      }
+    }
+    const combined = `${finalTranscript}${interim}`.trim();
+    els.outputText.value = combined;
+    const words = combined ? combined.split(/\s+/).filter(Boolean).length : 0;
+    els.wordCount.textContent = `${words} ${words === 1 ? 'word' : 'words'}`;
+    updateControlsAvailability();
+  });
+
+  recognition.addEventListener('error', (event) => {
+    if (event.error === 'no-speech') return;
+    state.shouldKeepListening = false;
+    if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+      showError('মাইক্রোফোন অনুমতি দেওয়া হয়নি — ব্রাউজার সেটিংস থেকে Mic Allow করুন।');
+    } else if (event.error !== 'aborted') {
+      showError(
+        `Instant Voice ত্রুটি (${event.error})। অফলাইন মোডের জন্য "Record Clip for Offline AI Model" ব্যবহার করুন।`
+      );
+    }
+  });
+
+  recognition.addEventListener('end', () => {
+    if (state.shouldKeepListening) {
+      try {
+        recognition.start();
+        return;
+      } catch {
+        state.shouldKeepListening = false;
+      }
+    }
+
+    if (state.recordTimerId !== null) {
+      clearInterval(state.recordTimerId);
+      state.recordTimerId = null;
+    }
+    state.speechRecognition = null;
+    setRecordingUI(false);
+
+    const text = els.outputText.value.trim();
+    if (text) {
+      state.lastResult = { text, chunks: [], task: 'transcribe' };
+    }
+    updateControlsAvailability();
+  });
+
+  try {
+    recognition.start();
+  } catch (err) {
+    state.shouldKeepListening = false;
+    state.speechRecognition = null;
+    if (state.recordTimerId !== null) {
+      clearInterval(state.recordTimerId);
+      state.recordTimerId = null;
+    }
+    setRecordingUI(false);
+    showError(err?.message || 'Could not start live voice recognition.');
+  }
 }
 
 async function startRecording() {
@@ -811,6 +949,14 @@ async function startRecording() {
 }
 
 function stopRecording() {
+  state.shouldKeepListening = false;
+  if (state.speechRecognition) {
+    try {
+      state.speechRecognition.stop();
+    } catch {
+      // Ignore stop race
+    }
+  }
   if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
     state.mediaRecorder.stop();
   }
@@ -819,6 +965,8 @@ function stopRecording() {
 els.recordBtn.addEventListener('click', () => {
   if (state.isRecording) {
     stopRecording();
+  } else if (els.micModeSelect.value === 'instant' && getSpeechRecognitionCtor()) {
+    startInstantVoiceTyping();
   } else {
     startRecording();
   }
@@ -846,7 +994,10 @@ els.modelSelect.addEventListener('change', () => {
   els.activeModelLabel.textContent = modelId;
   if (modelId === 'onnx-community/whisper-small' && 'gpu' in navigator) {
     els.runtimeSelect.value = 'webgpu';
-  } else if (modelId.startsWith('Xenova/') && els.runtimeSelect.value === 'webgpu') {
+  } else if (
+    (modelId === 'shamim1122/whisper-small-bangla-onnx' || modelId.startsWith('Xenova/')) &&
+    els.runtimeSelect.value === 'webgpu'
+  ) {
     els.runtimeSelect.value = 'wasm';
   }
   updateControlsAvailability();
@@ -948,6 +1099,15 @@ els.downloadSrtBtn.addEventListener('click', () => {
 // ---------- Startup Capability Check ----------
 
 async function init() {
+  if (!getSpeechRecognitionCtor()) {
+    const instantOpt = els.micModeSelect.querySelector('option[value="instant"]');
+    if (instantOpt) {
+      instantOpt.disabled = true;
+      instantOpt.textContent = 'Instant Voice (এই ব্রাউজারে সাপোর্ট নেই)';
+    }
+    els.micModeSelect.value = 'whisper';
+  }
+
   updateTaskUI();
   updateControlsAvailability();
 
@@ -958,19 +1118,19 @@ async function init() {
       hasWebGPU = Boolean(adapter);
       els.runtimeCapabilityNote.textContent = hasWebGPU
         ? 'WebGPU পাওয়া গেছে (দ্রুত GPU মোড চালু)'
-        : 'WebGPU পাওয়া যায়নি (WASM মোড ব্যবহার হবে)';
+        : 'WebGPU পাওয়া যায়নি (কম্প্যাক্ট WASM মোড)';
     } catch {
-      els.runtimeCapabilityNote.textContent = 'WebGPU ব্লকড (WASM মোড ব্যবহার হবে)';
+      els.runtimeCapabilityNote.textContent = 'WebGPU ব্লকড (কম্প্যাক্ট WASM মোড)';
     }
   } else {
-    els.runtimeCapabilityNote.textContent = 'WebGPU নেই (WASM মোড ব্যবহার হবে)';
+    els.runtimeCapabilityNote.textContent = 'WebGPU নেই (কম্প্যাক্ট WASM মোড)';
   }
 
-  // If device lacks WebGPU and nothing has loaded yet, automatically select compact WASM default
+  // If device lacks WebGPU and nothing has loaded yet, automatically select compact fast WASM model (~75 MB)
   if (!hasWebGPU && !state.modelLoaded && !state.isModelLoading) {
-    els.modelSelect.value = 'Xenova/whisper-small';
+    els.modelSelect.value = 'Xenova/whisper-base';
     els.runtimeSelect.value = 'wasm';
-    els.activeModelLabel.textContent = 'Xenova/whisper-small';
+    els.activeModelLabel.textContent = 'Xenova/whisper-base';
     updateControlsAvailability();
   }
 }

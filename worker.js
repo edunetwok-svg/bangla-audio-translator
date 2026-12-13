@@ -4,7 +4,8 @@ import {
   WhisperTextStreamer,
 } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3';
 
-const DEFAULT_MODEL_ID = 'Xenova/whisper-small';
+const DEFAULT_MODEL_ID = 'onnx-community/whisper-small';
+const BANGLA_ASR_MODEL_ID = 'shamim1122/whisper-small-bangla-onnx';
 
 // Fetch from Hugging Face Hub and cache locally in browser storage (Cache API / IndexedDB)
 env.allowLocalModels = false;
@@ -29,16 +30,27 @@ async function detectWebGPU() {
 }
 
 function resolveDtype(modelId, device) {
+  if (modelId === BANGLA_ASR_MODEL_ID) {
+    return 'q8';
+  }
   if (device === 'webgpu') {
-    return modelId.startsWith('onnx-community/')
-      ? { encoder_model: 'fp32', decoder_model_merged: 'q4' }
-      : 'fp32';
+    return modelId.startsWith('onnx-community/') ? 'q4' : 'fp32';
   }
   return 'q8';
 }
 
 function formatDtypeLabel(dtype) {
   return typeof dtype === 'string' ? dtype : `${dtype.encoder_model}/${dtype.decoder_model_merged}`;
+}
+
+function collapseRepetitionLoops(text) {
+  if (!text) return '';
+  let cleaned = text.replace(/\s+/g, ' ').trim();
+  // Collapse consecutive repeated multi-word phrases/sentences (3+ times in a row)
+  cleaned = cleaned.replace(/(.{8,}?)(?:\s+\1){2,}/gi, '$1');
+  // Collapse consecutive repeated short 1-4 word bursts (4+ times in a row)
+  cleaned = cleaned.replace(/(\b[^\s,.!?।]+(?:\s+[^\s,.!?।]+){0,3})(?:\s+\1){3,}/gi, '$1');
+  return cleaned.trim();
 }
 
 async function createWhisperPipeline(modelId, device, dtype) {
@@ -51,7 +63,7 @@ async function createWhisperPipeline(modelId, device, dtype) {
   });
 }
 
-async function ensureModelLoaded(modelId = DEFAULT_MODEL_ID, preference = 'wasm') {
+async function ensureModelLoaded(modelId = DEFAULT_MODEL_ID, preference = 'webgpu') {
   const matchesCurrent =
     transcriber && activeModelId === modelId && activePreference === preference;
   if (matchesCurrent) {
@@ -74,7 +86,8 @@ async function ensureModelLoaded(modelId = DEFAULT_MODEL_ID, preference = 'wasm'
   activePreference = preference;
 
   loadPromise = (async () => {
-    const tryWebGPU = preference === 'webgpu' ? await detectWebGPU() : false;
+    const allowWebGPU = preference === 'webgpu' && modelId !== BANGLA_ASR_MODEL_ID;
+    const tryWebGPU = allowWebGPU ? await detectWebGPU() : false;
 
     if (tryWebGPU) {
       const webgpuDtype = resolveDtype(modelId, 'webgpu');
@@ -132,7 +145,7 @@ self.addEventListener('message', async (event) => {
 
   if (msg.type === 'load') {
     try {
-      await ensureModelLoaded(msg.modelId || DEFAULT_MODEL_ID, msg.preference || 'wasm');
+      await ensureModelLoaded(msg.modelId || DEFAULT_MODEL_ID, msg.preference || 'webgpu');
     } catch (err) {
       self.postMessage({
         type: 'error',
@@ -147,21 +160,24 @@ self.addEventListener('message', async (event) => {
     const {
       requestId,
       audio,
-      task = 'translate',
+      task = 'transcribe',
       modelId = DEFAULT_MODEL_ID,
-      preference = 'wasm',
+      preference = 'webgpu',
     } = msg;
     try {
       await ensureModelLoaded(modelId, preference);
+
+      const isBanglaFineTuned = modelId === BANGLA_ASR_MODEL_ID;
+      const effectiveTask = isBanglaFineTuned ? 'transcribe' : task;
 
       self.postMessage({
         type: 'status',
         phase: 'inferring',
         device: activeDevice,
         message:
-          task === 'translate'
-            ? 'Translating Bangla speech to English (streaming live)...'
-            : 'Transcribing Bangla speech to Bangla script (streaming live)...',
+          effectiveTask === 'translate'
+            ? 'ইংরেজিতে অনুবাদ হচ্ছে (Translating live)...'
+            : 'বাংলা লেখা তৈরি হচ্ছে (Transcribing live)...',
       });
 
       let streamedText = '';
@@ -176,7 +192,7 @@ self.addEventListener('message', async (event) => {
               self.postMessage({
                 type: 'stream',
                 requestId,
-                text: streamedText.trimStart(),
+                text: collapseRepetitionLoops(streamedText),
               });
             },
           });
@@ -187,24 +203,37 @@ self.addEventListener('message', async (event) => {
 
       const options = {
         language: 'bengali',
-        task,
-        chunk_length_s: 30,
-        stride_length_s: 5,
-        return_timestamps: true,
+        task: effectiveTask,
+        chunk_length_s: 20,
+        stride_length_s: 3,
+        condition_on_previous_text: false,
+        compression_ratio_threshold: 2.4,
+        no_speech_threshold: 0.6,
+        repetition_penalty: 1.15,
+        return_timestamps: !isBanglaFineTuned,
       };
       if (streamer) {
         options.streamer = streamer;
       }
 
       const result = await transcriber(audio, options);
+      const finalText = collapseRepetitionLoops(result?.text || streamedText || '');
+      const cleanChunks = Array.isArray(result?.chunks)
+        ? result.chunks
+            .map((c) => ({
+              ...c,
+              text: collapseRepetitionLoops(c?.text || ''),
+            }))
+            .filter((c) => c.text.length > 0)
+        : [];
 
       self.postMessage({
         type: 'result',
         requestId,
-        task,
+        task: effectiveTask,
         device: activeDevice,
-        text: (result?.text || streamedText || '').trim(),
-        chunks: Array.isArray(result?.chunks) ? result.chunks : [],
+        text: finalText,
+        chunks: cleanChunks,
       });
     } catch (err) {
       self.postMessage({
