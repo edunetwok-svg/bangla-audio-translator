@@ -78,7 +78,7 @@
         <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 id="model-heading" class="text-base font-semibold text-slate-900">
-              AI স্পিচ মডেল (<span id="activeModelLabel" class="font-mono text-sm">onnx-community/whisper-small</span>)
+              AI স্পিচ মডেল (<span id="activeModelLabel" class="font-mono text-sm">shamim1122/whisper-small-bangla-onnx</span>)
             </h2>
             <p class="mt-0.5 text-xs text-slate-600">
               শুধু <strong>প্রথমবার</strong> ডাউনলোড হয়ে আপনার ব্রাউজারে সেভ (cache) হয়ে থাকবে — পরের বার সাথে সাথে চালু হবে।
@@ -92,21 +92,21 @@
               class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
               title="Choose accuracy vs speed"
             >
-              <option value="onnx-community/whisper-small" selected>whisper-small Fast GPU (~200 MB)</option>
-              <option value="shamim1122/whisper-small-bangla-onnx">Bangla Fine-tuned Small (~290 MB)</option>
+              <option value="shamim1122/whisper-small-bangla-onnx" selected>Bangla Fine-tuned Small (~290 MB · বাংলা সেরা)</option>
+              <option value="onnx-community/whisper-small">whisper-small WebGPU q4 (~200 MB · Fast GPU)</option>
+              <option value="Xenova/whisper-small">Xenova/whisper-small (~250 MB)</option>
               <option value="Xenova/whisper-base">whisper-base Fast (~75 MB)</option>
               <option value="Xenova/whisper-tiny">whisper-tiny Fastest (~40 MB)</option>
-              <option value="Xenova/whisper-small">Xenova/whisper-small (~250 MB)</option>
             </select>
 
             <label for="runtimeSelect" class="sr-only">Execution backend</label>
             <select
               id="runtimeSelect"
               class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
-              title="WebGPU runs fast on supported GPUs; WASM q8 works on any device"
+              title="WASM q8 works on all devices and avoids English-output bugs; WebGPU runs fast on supported GPUs"
             >
-              <option value="webgpu" selected>WebGPU (Fast GPU · q4)</option>
-              <option value="wasm">WASM (q8 · CPU Fallback)</option>
+              <option value="wasm" selected>WASM (q8 · All Devices)</option>
+              <option value="webgpu">WebGPU (Fast GPU · q4)</option>
             </select>
 
             <button
@@ -352,17 +352,58 @@
             </button>
 
             <button
+              id="inAppTranslateBtn"
+              type="button"
+              disabled
+              class="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
+              title="Translate Bangla text to natural English directly inside this page (0 MB download)"
+            >
+              Auto English (In-App)
+            </button>
+
+            <button
               id="googleTranslateBtn"
               type="button"
               disabled
               class="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700 shadow-sm transition hover:bg-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-40"
               title="Open accurate English translation in Google Translate"
             >
-              Translate to English (Google)
+              Google Translate
             </button>
           </div>
 
           <span id="wordCount" class="text-xs text-slate-500 tabular-nums">0 words</span>
+        </div>
+
+        <!-- In-App Clean English Translation Result -->
+        <div id="englishBox" class="mt-5 hidden rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-xs font-semibold text-slate-800">English Translation (Bangla → English)</h3>
+            <div class="flex items-center gap-2">
+              <button
+                id="copyEnglishBtn"
+                type="button"
+                class="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700"
+              >
+                Copy English
+              </button>
+              <button
+                id="downloadEnglishTxtBtn"
+                type="button"
+                class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50"
+              >
+                Download .TXT
+              </button>
+            </div>
+          </div>
+          <label for="englishText" class="sr-only">Translated English text</label>
+          <textarea
+            id="englishText"
+            rows="5"
+            readonly
+            class="w-full resize-y rounded-lg border border-slate-200 bg-white p-3 text-sm leading-relaxed text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+            placeholder="Translating Bangla text to English…"
+          ></textarea>
         </div>
 
         <!-- Timestamped Segments Preview -->

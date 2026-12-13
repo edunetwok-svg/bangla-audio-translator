@@ -4,8 +4,8 @@ import {
   WhisperTextStreamer,
 } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3';
 
-const DEFAULT_MODEL_ID = 'onnx-community/whisper-small';
 const BANGLA_ASR_MODEL_ID = 'shamim1122/whisper-small-bangla-onnx';
+const DEFAULT_MODEL_ID = BANGLA_ASR_MODEL_ID;
 
 // Fetch from Hugging Face Hub and cache locally in browser storage (Cache API / IndexedDB)
 env.allowLocalModels = false;
@@ -54,16 +54,21 @@ function collapseRepetitionLoops(text) {
 }
 
 async function createWhisperPipeline(modelId, device, dtype) {
-  return pipeline('automatic-speech-recognition', modelId, {
+  const pipe = await pipeline('automatic-speech-recognition', modelId, {
     device,
     dtype,
     progress_callback: (info) => {
       self.postMessage({ type: 'progress', data: info });
     },
   });
+  // Ensure static generation_config.forced_decoder_ids never overrides language/task options
+  if (pipe?.model?.generation_config) {
+    pipe.model.generation_config.forced_decoder_ids = null;
+  }
+  return pipe;
 }
 
-async function ensureModelLoaded(modelId = DEFAULT_MODEL_ID, preference = 'webgpu') {
+async function ensureModelLoaded(modelId = DEFAULT_MODEL_ID, preference = 'wasm') {
   const matchesCurrent =
     transcriber && activeModelId === modelId && activePreference === preference;
   if (matchesCurrent) {

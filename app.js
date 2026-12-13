@@ -43,7 +43,12 @@ const els = {
   copyBtnText: document.getElementById('copyBtnText'),
   downloadTxtBtn: document.getElementById('downloadTxtBtn'),
   downloadSrtBtn: document.getElementById('downloadSrtBtn'),
+  inAppTranslateBtn: document.getElementById('inAppTranslateBtn'),
   googleTranslateBtn: document.getElementById('googleTranslateBtn'),
+  englishBox: document.getElementById('englishBox'),
+  englishText: document.getElementById('englishText'),
+  copyEnglishBtn: document.getElementById('copyEnglishBtn'),
+  downloadEnglishTxtBtn: document.getElementById('downloadEnglishTxtBtn'),
   wordCount: document.getElementById('wordCount'),
   segmentsDetails: document.getElementById('segmentsDetails'),
   segmentCount: document.getElementById('segmentCount'),
@@ -226,6 +231,7 @@ function updateControlsAvailability() {
   els.copyBtn.disabled = !hasOutput;
   els.downloadTxtBtn.disabled = !hasOutput;
   els.downloadSrtBtn.disabled = !hasOutput;
+  els.inAppTranslateBtn.disabled = !hasOutput || state.isProcessing;
   els.googleTranslateBtn.disabled = !hasOutput;
 }
 
@@ -648,6 +654,8 @@ function runInference() {
   els.outputText.value = '';
   els.wordCount.textContent = '0 words';
   els.segmentsDetails.classList.add('hidden');
+  els.englishBox.classList.add('hidden');
+  els.englishText.value = '';
   updateControlsAvailability();
 
   const statusText = !needsLoad
@@ -797,6 +805,8 @@ function startInstantVoiceTyping() {
   els.outputText.value = '';
   els.wordCount.textContent = '0 words';
   els.segmentsDetails.classList.add('hidden');
+  els.englishBox.classList.add('hidden');
+  els.englishText.value = '';
 
   state.recordStartedAt = Date.now();
   setRecordingUI(true);
@@ -978,7 +988,19 @@ for (const radio of els.taskRadios) {
   radio.addEventListener('change', (event) => {
     if (!event.target.checked) return;
     state.task = event.target.value;
+
+    if (
+      state.task === 'translate' &&
+      els.modelSelect.value === 'shamim1122/whisper-small-bangla-onnx'
+    ) {
+      const hasGpu = 'gpu' in navigator;
+      els.modelSelect.value = hasGpu ? 'onnx-community/whisper-small' : 'Xenova/whisper-small';
+      els.runtimeSelect.value = hasGpu ? 'webgpu' : 'wasm';
+      els.activeModelLabel.textContent = els.modelSelect.value;
+    }
+
     updateTaskUI();
+    updateControlsAvailability();
 
     if (state.currentAudio && state.modelLoaded && !state.isProcessing && !state.isRecording) {
       runInference();
@@ -1041,6 +1063,119 @@ function triggerFileDownload(content, filename, mimeType) {
 }
 
 els.copyBtn.addEventListener('click', copyOutputText);
+
+function chunkTextByUtf8Bytes(text, maxBytes = 380) {
+  const encoder = new TextEncoder();
+  const sentences = text
+    .split(/(?<=[।.!?\n])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const chunks = [];
+  let current = '';
+
+  const pushWordSafe = (piece) => {
+    const words = piece.split(/\s+/);
+    let buf = '';
+    for (const word of words) {
+      const candidate = buf ? `${buf} ${word}` : word;
+      if (encoder.encode(candidate).length <= maxBytes) {
+        buf = candidate;
+      } else {
+        if (buf) chunks.push(buf);
+        buf = word;
+      }
+    }
+    if (buf) chunks.push(buf);
+  };
+
+  for (const sentence of sentences) {
+    if (encoder.encode(sentence).length > maxBytes) {
+      if (current) {
+        chunks.push(current);
+        current = '';
+      }
+      pushWordSafe(sentence);
+      continue;
+    }
+
+    const candidate = current ? `${current} ${sentence}` : sentence;
+    if (encoder.encode(candidate).length <= maxBytes) {
+      current = candidate;
+    } else {
+      if (current) chunks.push(current);
+      current = sentence;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+async function translateBanglaToEnglishInApp() {
+  const text = els.outputText.value.trim();
+  if (!text) return;
+  clearError();
+
+  els.inAppTranslateBtn.disabled = true;
+  els.inAppTranslateBtn.textContent = 'Translating…';
+  els.englishBox.classList.remove('hidden');
+  els.englishText.value = '';
+
+  try {
+    const chunks = chunkTextByUtf8Bytes(text, 380);
+    const translatedParts = [];
+
+    for (let i = 0; i < chunks.length; i++) {
+      const params = new URLSearchParams({
+        q: chunks[i],
+        langpair: 'bn|en',
+      });
+      const res = await fetch(`https://api.mymemory.translated.net/get?${params.toString()}`);
+      if (!res.ok) {
+        throw new Error(`Translation service error (${res.status})`);
+      }
+      const data = await res.json();
+      if (data?.responseStatus && Number(data.responseStatus) !== 200) {
+        throw new Error(data?.responseDetails || 'Translation limit reached.');
+      }
+      const translated = data?.responseData?.translatedText || '';
+      translatedParts.push(translated.trim());
+      els.englishText.value = translatedParts.filter(Boolean).join(' ');
+    }
+  } catch (err) {
+    showError(
+      `In-app translation failed (${err?.message || 'network error'}). Use the "Google Translate" button next to it.`
+    );
+  } finally {
+    els.inAppTranslateBtn.textContent = 'Auto English (In-App)';
+    updateControlsAvailability();
+  }
+}
+
+els.inAppTranslateBtn.addEventListener('click', translateBanglaToEnglishInApp);
+
+els.copyEnglishBtn.addEventListener('click', async () => {
+  const text = els.englishText.value.trim();
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    els.englishText.focus();
+    els.englishText.select();
+    document.execCommand('copy');
+  }
+  els.copyEnglishBtn.textContent = 'Copied!';
+  window.setTimeout(() => {
+    els.copyEnglishBtn.textContent = 'Copy English';
+  }, 2000);
+});
+
+els.downloadEnglishTxtBtn.addEventListener('click', () => {
+  const text = els.englishText.value.trim();
+  if (!text) return;
+  const base = state.currentAudio?.baseName || 'transcript';
+  triggerFileDownload(`${text}\n`, `${base}-english.txt`, 'text/plain;charset=utf-8');
+});
 
 els.googleTranslateBtn.addEventListener('click', async () => {
   const text = els.outputText.value.trim();
@@ -1111,27 +1246,17 @@ async function init() {
   updateTaskUI();
   updateControlsAvailability();
 
-  let hasWebGPU = false;
   if ('gpu' in navigator) {
     try {
       const adapter = await navigator.gpu.requestAdapter();
-      hasWebGPU = Boolean(adapter);
-      els.runtimeCapabilityNote.textContent = hasWebGPU
-        ? 'WebGPU পাওয়া গেছে (দ্রুত GPU মোড চালু)'
-        : 'WebGPU পাওয়া যায়নি (কম্প্যাক্ট WASM মোড)';
+      els.runtimeCapabilityNote.textContent = adapter
+        ? 'WebGPU পাওয়া গেছে (চাইলে WebGPU মোড বেছে নিতে পারেন)'
+        : 'WebGPU পাওয়া যায়নি (WASM q8 চালু আছে)';
     } catch {
-      els.runtimeCapabilityNote.textContent = 'WebGPU ব্লকড (কম্প্যাক্ট WASM মোড)';
+      els.runtimeCapabilityNote.textContent = 'WebGPU ব্লকড (WASM q8 চালু আছে)';
     }
   } else {
-    els.runtimeCapabilityNote.textContent = 'WebGPU নেই (কম্প্যাক্ট WASM মোড)';
-  }
-
-  // If device lacks WebGPU and nothing has loaded yet, automatically select compact fast WASM model (~75 MB)
-  if (!hasWebGPU && !state.modelLoaded && !state.isModelLoading) {
-    els.modelSelect.value = 'Xenova/whisper-base';
-    els.runtimeSelect.value = 'wasm';
-    els.activeModelLabel.textContent = 'Xenova/whisper-base';
-    updateControlsAvailability();
+    els.runtimeCapabilityNote.textContent = 'WebGPU নেই (WASM q8 চালু আছে)';
   }
 }
 
