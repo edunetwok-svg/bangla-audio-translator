@@ -1,6 +1,6 @@
 import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3';
 
-const MODEL_ID = 'Xenova/whisper-small';
+const DEFAULT_MODEL_ID = 'Xenova/whisper-small';
 
 // Fetch from Hugging Face Hub and cache locally in browser storage (Cache API / IndexedDB)
 env.allowLocalModels = false;
@@ -8,6 +8,7 @@ env.useBrowserCache = true;
 
 let transcriber = null;
 let activeDevice = null;
+let activeModelId = null;
 let activePreference = null;
 let loadPromise = null;
 
@@ -23,8 +24,8 @@ async function detectWebGPU() {
   }
 }
 
-async function createWhisperPipeline(device, dtype) {
-  return pipeline('automatic-speech-recognition', MODEL_ID, {
+async function createWhisperPipeline(modelId, device, dtype) {
+  return pipeline('automatic-speech-recognition', modelId, {
     device,
     dtype,
     progress_callback: (info) => {
@@ -33,16 +34,18 @@ async function createWhisperPipeline(device, dtype) {
   });
 }
 
-async function ensureModelLoaded(preference = 'auto') {
-  if (transcriber && activePreference === preference) {
+async function ensureModelLoaded(modelId = DEFAULT_MODEL_ID, preference = 'wasm') {
+  const matchesCurrent =
+    transcriber && activeModelId === modelId && activePreference === preference;
+  if (matchesCurrent) {
     return { device: activeDevice };
   }
 
-  if (loadPromise && activePreference === preference) {
+  if (loadPromise && activeModelId === modelId && activePreference === preference) {
     return loadPromise;
   }
 
-  if (transcriber && activePreference !== preference) {
+  if (transcriber) {
     if (typeof transcriber.dispose === 'function') {
       await transcriber.dispose().catch(() => {});
     }
@@ -50,22 +53,23 @@ async function ensureModelLoaded(preference = 'auto') {
     activeDevice = null;
   }
 
+  activeModelId = modelId;
   activePreference = preference;
 
   loadPromise = (async () => {
-    const hasWebGPU = preference === 'auto' ? await detectWebGPU() : false;
+    const tryWebGPU = preference === 'webgpu' ? await detectWebGPU() : false;
 
-    if (hasWebGPU) {
+    if (tryWebGPU) {
       try {
         self.postMessage({
           type: 'status',
           phase: 'loading',
           device: 'webgpu',
-          message: 'Initializing Xenova/whisper-small on WebGPU (fp32)...',
+          message: `Initializing ${modelId} on WebGPU (fp32)...`,
         });
-        transcriber = await createWhisperPipeline('webgpu', 'fp32');
+        transcriber = await createWhisperPipeline(modelId, 'webgpu', 'fp32');
         activeDevice = 'webgpu';
-        self.postMessage({ type: 'loaded', device: 'webgpu', dtype: 'fp32' });
+        self.postMessage({ type: 'loaded', modelId, device: 'webgpu', dtype: 'fp32' });
         return { device: 'webgpu' };
       } catch (webgpuErr) {
         self.postMessage({
@@ -81,11 +85,11 @@ async function ensureModelLoaded(preference = 'auto') {
       type: 'status',
       phase: 'loading',
       device: 'wasm',
-      message: 'Initializing Xenova/whisper-small on WASM (q8)...',
+      message: `Initializing ${modelId} on WASM (q8)...`,
     });
-    transcriber = await createWhisperPipeline('wasm', 'q8');
+    transcriber = await createWhisperPipeline(modelId, 'wasm', 'q8');
     activeDevice = 'wasm';
-    self.postMessage({ type: 'loaded', device: 'wasm', dtype: 'q8' });
+    self.postMessage({ type: 'loaded', modelId, device: 'wasm', dtype: 'q8' });
     return { device: 'wasm' };
   })();
 
@@ -94,6 +98,7 @@ async function ensureModelLoaded(preference = 'auto') {
   } catch (err) {
     transcriber = null;
     activeDevice = null;
+    activeModelId = null;
     activePreference = null;
     throw err;
   } finally {
@@ -107,7 +112,7 @@ self.addEventListener('message', async (event) => {
 
   if (msg.type === 'load') {
     try {
-      await ensureModelLoaded(msg.preference || 'auto');
+      await ensureModelLoaded(msg.modelId || DEFAULT_MODEL_ID, msg.preference || 'wasm');
     } catch (err) {
       self.postMessage({
         type: 'error',
@@ -119,9 +124,15 @@ self.addEventListener('message', async (event) => {
   }
 
   if (msg.type === 'transcribe') {
-    const { requestId, audio, task = 'translate', preference = 'auto' } = msg;
+    const {
+      requestId,
+      audio,
+      task = 'translate',
+      modelId = DEFAULT_MODEL_ID,
+      preference = 'wasm',
+    } = msg;
     try {
-      await ensureModelLoaded(preference);
+      await ensureModelLoaded(modelId, preference);
 
       self.postMessage({
         type: 'status',

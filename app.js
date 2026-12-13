@@ -6,6 +6,8 @@ const els = {
   modelBadgeDot: document.getElementById('modelBadgeDot'),
   modelBadgeText: document.getElementById('modelBadgeText'),
   runtimeCapabilityNote: document.getElementById('runtimeCapabilityNote'),
+  activeModelLabel: document.getElementById('activeModelLabel'),
+  modelSelect: document.getElementById('modelSelect'),
   runtimeSelect: document.getElementById('runtimeSelect'),
   loadModelBtn: document.getElementById('loadModelBtn'),
   progressLabel: document.getElementById('progressLabel'),
@@ -50,6 +52,7 @@ const state = {
   isModelLoading: false,
   isProcessing: false,
   isRecording: false,
+  loadedModelId: null,
   loadedPreference: null,
   task: 'translate',
   currentAudio: null, // { name, baseName, blob, objectUrl, duration, samples }
@@ -178,20 +181,23 @@ function updateTaskUI() {
 
 function updateControlsAvailability() {
   const busy = state.isProcessing || state.isModelLoading;
-  const preferenceChanged =
-    state.modelLoaded && state.loadedPreference !== els.runtimeSelect.value;
+  const configChanged =
+    state.modelLoaded &&
+    (state.loadedModelId !== els.modelSelect.value ||
+      state.loadedPreference !== els.runtimeSelect.value);
 
-  els.loadModelBtn.disabled = busy || (state.modelLoaded && !preferenceChanged);
+  els.loadModelBtn.disabled = busy || (state.modelLoaded && !configChanged);
   if (state.isModelLoading) {
     els.loadModelBtn.textContent = 'Loading…';
-  } else if (state.modelLoaded && !preferenceChanged) {
+  } else if (state.modelLoaded && !configChanged) {
     els.loadModelBtn.textContent = 'Model Loaded';
-  } else if (preferenceChanged) {
+  } else if (configChanged) {
     els.loadModelBtn.textContent = 'Reload Model';
   } else {
     els.loadModelBtn.textContent = 'Load Model';
   }
 
+  els.modelSelect.disabled = busy;
   els.runtimeSelect.disabled = busy;
   els.processBtn.disabled = busy || !state.currentAudio || state.isRecording;
   els.recordBtn.disabled = state.isProcessing;
@@ -380,11 +386,13 @@ function ensureWorker() {
       case 'loaded':
         state.isModelLoading = false;
         state.modelLoaded = true;
+        state.loadedModelId = msg.modelId || els.modelSelect.value;
         state.loadedPreference = els.runtimeSelect.value;
+        els.activeModelLabel.textContent = state.loadedModelId;
         setBadge('ready', `Ready · ${msg.device.toUpperCase()} (${msg.dtype})`);
         setProgress(
           100,
-          `Model ready (${msg.device.toUpperCase()} · ${msg.dtype}) — cached locally in your browser.`
+          `Model ready (${state.loadedModelId} · ${msg.device.toUpperCase()} ${msg.dtype}) — cached locally in your browser.`
         );
         updateControlsAvailability();
         break;
@@ -426,20 +434,26 @@ function ensureWorker() {
 function triggerModelLoad() {
   clearError();
   const worker = ensureWorker();
+  const modelId = els.modelSelect.value;
   const preference = els.runtimeSelect.value;
 
-  if (state.modelLoaded && state.loadedPreference === preference) {
+  if (
+    state.modelLoaded &&
+    state.loadedModelId === modelId &&
+    state.loadedPreference === preference
+  ) {
     return;
   }
 
   state.modelLoaded = false;
   state.isModelLoading = true;
   state.fileProgress.clear();
+  els.activeModelLabel.textContent = modelId;
   setBadge('loading', 'Downloading model…');
-  setProgress(0, 'Connecting to Hugging Face Hub…');
+  setProgress(0, `Connecting to Hugging Face Hub (${modelId})…`);
   updateControlsAvailability();
 
-  worker.postMessage({ type: 'load', preference });
+  worker.postMessage({ type: 'load', modelId, preference });
 }
 
 // ---------- Audio Decoding & Processing ----------
@@ -520,15 +534,21 @@ function runInference() {
   clearError();
 
   const worker = ensureWorker();
+  const modelId = els.modelSelect.value;
   const preference = els.runtimeSelect.value;
+  const needsLoad =
+    !state.modelLoaded ||
+    state.loadedModelId !== modelId ||
+    state.loadedPreference !== preference;
 
-  if (!state.modelLoaded || state.loadedPreference !== preference) {
+  if (needsLoad) {
     state.modelLoaded = false;
     if (!state.isModelLoading) {
       state.isModelLoading = true;
       state.fileProgress.clear();
+      els.activeModelLabel.textContent = modelId;
       setBadge('loading', 'Loading model…');
-      setProgress(0, 'Preparing Xenova/whisper-small…');
+      setProgress(0, `Preparing ${modelId}…`);
     }
   }
 
@@ -536,11 +556,11 @@ function runInference() {
   state.activeRequestId = ++state.requestCounter;
   updateControlsAvailability();
 
-  const statusText = state.modelLoaded
+  const statusText = !needsLoad
     ? state.task === 'translate'
       ? 'Translating Bangla speech to English…'
       : 'Transcribing Bangla speech to Bangla script…'
-    : 'Downloading & initializing Xenova/whisper-small…';
+    : `Downloading & initializing ${modelId}…`;
   startProcessingTimer(statusText);
 
   // Transfer a fresh copy so state.currentAudio.samples remains intact for mode switches
@@ -551,6 +571,7 @@ function runInference() {
       requestId: state.activeRequestId,
       audio: audioCopy,
       task: state.task,
+      modelId,
       preference,
     },
     [audioCopy.buffer]
@@ -758,6 +779,10 @@ for (const radio of els.taskRadios) {
 }
 
 els.loadModelBtn.addEventListener('click', triggerModelLoad);
+els.modelSelect.addEventListener('change', () => {
+  els.activeModelLabel.textContent = els.modelSelect.value;
+  updateControlsAvailability();
+});
 els.runtimeSelect.addEventListener('change', updateControlsAvailability);
 els.processBtn.addEventListener('click', runInference);
 

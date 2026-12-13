@@ -79,22 +79,33 @@
         <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 id="model-heading" class="text-base font-semibold text-slate-900">
-              AI Speech Model (<span class="font-mono text-sm">Xenova/whisper-small</span>)
+              AI Speech Model (<span id="activeModelLabel" class="font-mono text-sm">Xenova/whisper-small</span>)
             </h2>
             <p class="mt-0.5 text-xs text-slate-600">
               Downloads once and <strong>caches locally</strong> in your browser (Cache API / IndexedDB) for fast reuse on future visits.
             </p>
           </div>
 
-          <div class="flex flex-wrap items-center gap-2.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <label for="modelSelect" class="sr-only">Model size</label>
+            <select
+              id="modelSelect"
+              class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+              title="Choose accuracy vs speed"
+            >
+              <option value="Xenova/whisper-small" selected>whisper-small (Accurate · Default)</option>
+              <option value="Xenova/whisper-base">whisper-base (Faster · Smaller)</option>
+              <option value="Xenova/whisper-tiny">whisper-tiny (Fastest · Lightest)</option>
+            </select>
+
             <label for="runtimeSelect" class="sr-only">Execution backend</label>
             <select
               id="runtimeSelect"
               class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
-              title="Choose WebGPU (fp32) or WASM (8-bit quantized, smaller download)"
+              title="WASM q8 is ~4x smaller to download; WebGPU fp32 uses GPU (~1 GB download)"
             >
-              <option value="auto">Auto (WebGPU → WASM fallback)</option>
-              <option value="wasm">WASM Only (q8 · Smaller Download)</option>
+              <option value="wasm" selected>WASM (q8 · Fast Download)</option>
+              <option value="webgpu">WebGPU (fp32 · GPU / ~1 GB)</option>
             </select>
 
             <button
