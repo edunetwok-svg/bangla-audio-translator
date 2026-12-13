@@ -397,6 +397,15 @@ function ensureWorker() {
         updateControlsAvailability();
         break;
 
+      case 'stream':
+        if (msg.requestId !== state.activeRequestId) return;
+        els.outputText.value = msg.text || '';
+        {
+          const liveWords = msg.text ? msg.text.trim().split(/\s+/).filter(Boolean).length : 0;
+          els.wordCount.textContent = `${liveWords} ${liveWords === 1 ? 'word' : 'words'}`;
+        }
+        break;
+
       case 'result':
         if (msg.requestId !== state.activeRequestId) return;
         state.isProcessing = false;
@@ -554,6 +563,10 @@ function runInference() {
 
   state.isProcessing = true;
   state.activeRequestId = ++state.requestCounter;
+  state.lastResult = null;
+  els.outputText.value = '';
+  els.wordCount.textContent = '0 words';
+  els.segmentsDetails.classList.add('hidden');
   updateControlsAvailability();
 
   const statusText = !needsLoad
@@ -780,7 +793,13 @@ for (const radio of els.taskRadios) {
 
 els.loadModelBtn.addEventListener('click', triggerModelLoad);
 els.modelSelect.addEventListener('change', () => {
-  els.activeModelLabel.textContent = els.modelSelect.value;
+  const modelId = els.modelSelect.value;
+  els.activeModelLabel.textContent = modelId;
+  if (modelId === 'onnx-community/whisper-small' && 'gpu' in navigator) {
+    els.runtimeSelect.value = 'webgpu';
+  } else if (modelId.startsWith('Xenova/') && els.runtimeSelect.value === 'webgpu') {
+    els.runtimeSelect.value = 'wasm';
+  }
   updateControlsAvailability();
 });
 els.runtimeSelect.addEventListener('change', updateControlsAvailability);

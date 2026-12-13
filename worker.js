@@ -1,4 +1,8 @@
-import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3';
+import {
+  pipeline,
+  env,
+  WhisperTextStreamer,
+} from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3';
 
 const DEFAULT_MODEL_ID = 'Xenova/whisper-small';
 
@@ -22,6 +26,19 @@ async function detectWebGPU() {
   } catch {
     return false;
   }
+}
+
+function resolveDtype(modelId, device) {
+  if (device === 'webgpu') {
+    return modelId.startsWith('onnx-community/')
+      ? { encoder_model: 'fp32', decoder_model_merged: 'q4' }
+      : 'fp32';
+  }
+  return 'q8';
+}
+
+function formatDtypeLabel(dtype) {
+  return typeof dtype === 'string' ? dtype : `${dtype.encoder_model}/${dtype.decoder_model_merged}`;
 }
 
 async function createWhisperPipeline(modelId, device, dtype) {
@@ -60,16 +77,18 @@ async function ensureModelLoaded(modelId = DEFAULT_MODEL_ID, preference = 'wasm'
     const tryWebGPU = preference === 'webgpu' ? await detectWebGPU() : false;
 
     if (tryWebGPU) {
+      const webgpuDtype = resolveDtype(modelId, 'webgpu');
+      const webgpuLabel = formatDtypeLabel(webgpuDtype);
       try {
         self.postMessage({
           type: 'status',
           phase: 'loading',
           device: 'webgpu',
-          message: `Initializing ${modelId} on WebGPU (fp32)...`,
+          message: `Initializing ${modelId} on WebGPU (${webgpuLabel})...`,
         });
-        transcriber = await createWhisperPipeline(modelId, 'webgpu', 'fp32');
+        transcriber = await createWhisperPipeline(modelId, 'webgpu', webgpuDtype);
         activeDevice = 'webgpu';
-        self.postMessage({ type: 'loaded', modelId, device: 'webgpu', dtype: 'fp32' });
+        self.postMessage({ type: 'loaded', modelId, device: 'webgpu', dtype: webgpuLabel });
         return { device: 'webgpu' };
       } catch (webgpuErr) {
         self.postMessage({
@@ -81,15 +100,16 @@ async function ensureModelLoaded(modelId = DEFAULT_MODEL_ID, preference = 'wasm'
       }
     }
 
+    const wasmDtype = resolveDtype(modelId, 'wasm');
     self.postMessage({
       type: 'status',
       phase: 'loading',
       device: 'wasm',
-      message: `Initializing ${modelId} on WASM (q8)...`,
+      message: `Initializing ${modelId} on WASM (${wasmDtype})...`,
     });
-    transcriber = await createWhisperPipeline(modelId, 'wasm', 'q8');
+    transcriber = await createWhisperPipeline(modelId, 'wasm', wasmDtype);
     activeDevice = 'wasm';
-    self.postMessage({ type: 'loaded', modelId, device: 'wasm', dtype: 'q8' });
+    self.postMessage({ type: 'loaded', modelId, device: 'wasm', dtype: wasmDtype });
     return { device: 'wasm' };
   })();
 
@@ -140,24 +160,50 @@ self.addEventListener('message', async (event) => {
         device: activeDevice,
         message:
           task === 'translate'
-            ? 'Transcribing Bangla speech & translating to English...'
-            : 'Transcribing Bangla speech to Bangla script...',
+            ? 'Translating Bangla speech to English (streaming live)...'
+            : 'Transcribing Bangla speech to Bangla script (streaming live)...',
       });
 
-      const result = await transcriber(audio, {
+      let streamedText = '';
+      let streamer;
+      if (typeof WhisperTextStreamer === 'function' && transcriber?.tokenizer) {
+        try {
+          streamer = new WhisperTextStreamer(transcriber.tokenizer, {
+            skip_prompt: true,
+            callback_function: (textPiece) => {
+              if (!textPiece) return;
+              streamedText += textPiece;
+              self.postMessage({
+                type: 'stream',
+                requestId,
+                text: streamedText.trimStart(),
+              });
+            },
+          });
+        } catch {
+          streamer = undefined;
+        }
+      }
+
+      const options = {
         language: 'bengali',
         task,
         chunk_length_s: 30,
         stride_length_s: 5,
         return_timestamps: true,
-      });
+      };
+      if (streamer) {
+        options.streamer = streamer;
+      }
+
+      const result = await transcriber(audio, options);
 
       self.postMessage({
         type: 'result',
         requestId,
         task,
         device: activeDevice,
-        text: (result?.text || '').trim(),
+        text: (result?.text || streamedText || '').trim(),
         chunks: Array.isArray(result?.chunks) ? result.chunks : [],
       });
     } catch (err) {

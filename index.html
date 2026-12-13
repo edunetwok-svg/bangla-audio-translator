@@ -93,8 +93,9 @@
               class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
               title="Choose accuracy vs speed"
             >
-              <option value="Xenova/whisper-small" selected>whisper-small (Accurate · Default)</option>
-              <option value="Xenova/whisper-base">whisper-base (Faster · Smaller)</option>
+              <option value="Xenova/whisper-small" selected>Xenova/whisper-small (Accurate · Default)</option>
+              <option value="onnx-community/whisper-small">whisper-small WebGPU q4 (Fast GPU)</option>
+              <option value="Xenova/whisper-base">whisper-base (Faster CPU/WASM)</option>
               <option value="Xenova/whisper-tiny">whisper-tiny (Fastest · Lightest)</option>
             </select>
 
@@ -102,10 +103,10 @@
             <select
               id="runtimeSelect"
               class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
-              title="WASM q8 is ~4x smaller to download; WebGPU fp32 uses GPU (~1 GB download)"
+              title="WASM q8 is compact for CPU; WebGPU runs much faster on supported GPUs (especially with whisper-small WebGPU q4)"
             >
               <option value="wasm" selected>WASM (q8 · Fast Download)</option>
-              <option value="webgpu">WebGPU (fp32 · GPU / ~1 GB)</option>
+              <option value="webgpu">WebGPU (Fast GPU · q4/fp32)</option>
             </select>
 
             <button
