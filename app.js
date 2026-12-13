@@ -10,6 +10,7 @@ const els = {
   modelSelect: document.getElementById('modelSelect'),
   runtimeSelect: document.getElementById('runtimeSelect'),
   loadModelBtn: document.getElementById('loadModelBtn'),
+  stopLoadBtn: document.getElementById('stopLoadBtn'),
   progressLabel: document.getElementById('progressLabel'),
   progressPercent: document.getElementById('progressPercent'),
   progressBarWrapper: document.getElementById('progressBarWrapper'),
@@ -35,11 +36,13 @@ const els = {
   processingBanner: document.getElementById('processingBanner'),
   processingMessage: document.getElementById('processingMessage'),
   processingTimer: document.getElementById('processingTimer'),
+  stopProcessingBtn: document.getElementById('stopProcessingBtn'),
   outputText: document.getElementById('outputText'),
   copyBtn: document.getElementById('copyBtn'),
   copyBtnText: document.getElementById('copyBtnText'),
   downloadTxtBtn: document.getElementById('downloadTxtBtn'),
   downloadSrtBtn: document.getElementById('downloadSrtBtn'),
+  googleTranslateBtn: document.getElementById('googleTranslateBtn'),
   wordCount: document.getElementById('wordCount'),
   segmentsDetails: document.getElementById('segmentsDetails'),
   segmentCount: document.getElementById('segmentCount'),
@@ -54,7 +57,7 @@ const state = {
   isRecording: false,
   loadedModelId: null,
   loadedPreference: null,
-  task: 'translate',
+  task: 'transcribe',
   currentAudio: null, // { name, baseName, blob, objectUrl, duration, samples }
   lastResult: null,   // { text, chunks, task }
   requestCounter: 0,
@@ -173,9 +176,11 @@ function setProgress(percent, label) {
 function updateTaskUI() {
   const isTranslate = state.task === 'translate';
   els.taskHint.innerHTML = `Active mode: <code class="rounded bg-slate-100 px-1 py-0.5 text-slate-700">language: "bengali", task: "${state.task}"</code>`;
-  els.processBtn.textContent = isTranslate ? 'Translate to English' : 'Transcribe Bangla Script';
+  els.processBtn.textContent = isTranslate
+    ? 'Translate to English / ইংরেজি করুন'
+    : 'বাংলা লেখায় রূপান্তর করুন';
   if (!state.copyResetTimerId) {
-    els.copyBtnText.textContent = isTranslate ? 'Copy English Text' : 'Copy Bangla Text';
+    els.copyBtnText.textContent = isTranslate ? 'Copy English Text' : 'বাংলা লেখা কপি করুন';
   }
 }
 
@@ -197,6 +202,14 @@ function updateControlsAvailability() {
     els.loadModelBtn.textContent = 'Load Model';
   }
 
+  if (busy) {
+    els.stopLoadBtn.classList.remove('hidden');
+    els.stopLoadBtn.classList.add('inline-flex');
+  } else {
+    els.stopLoadBtn.classList.add('hidden');
+    els.stopLoadBtn.classList.remove('inline-flex');
+  }
+
   els.modelSelect.disabled = busy;
   els.runtimeSelect.disabled = busy;
   els.processBtn.disabled = busy || !state.currentAudio || state.isRecording;
@@ -210,6 +223,7 @@ function updateControlsAvailability() {
   els.copyBtn.disabled = !hasOutput;
   els.downloadTxtBtn.disabled = !hasOutput;
   els.downloadSrtBtn.disabled = !hasOutput;
+  els.googleTranslateBtn.disabled = !hasOutput;
 }
 
 function startProcessingTimer(message) {
@@ -465,6 +479,39 @@ function triggerModelLoad() {
   worker.postMessage({ type: 'load', modelId, preference });
 }
 
+function stopAllWork() {
+  if (state.isRecording) {
+    stopRecording();
+  }
+
+  const wasBusy = state.isModelLoading || state.isProcessing;
+  if (state.worker) {
+    state.worker.terminate();
+    state.worker = null;
+  }
+
+  state.activeRequestId += 1;
+  state.isModelLoading = false;
+  state.isProcessing = false;
+  state.modelLoaded = false;
+  state.loadedModelId = null;
+  state.loadedPreference = null;
+  stopProcessingTimer();
+
+  if (wasBusy) {
+    setBadge('idle', 'Stopped (থামানো হয়েছে)');
+    els.progressLabel.textContent =
+      'থামানো হয়েছে — আবার শুরু করতে Load Model বা অডিও দিন।';
+  }
+
+  const partial = els.outputText.value.trim();
+  if (partial && !state.lastResult) {
+    state.lastResult = { text: partial, chunks: [], task: state.task };
+  }
+
+  updateControlsAvailability();
+}
+
 // ---------- Audio Decoding & Processing ----------
 
 async function decodeAndResampleAudio(blobOrFile) {
@@ -675,16 +722,16 @@ function setRecordingUI(active) {
     els.recordBtn.classList.remove('bg-rose-600', 'hover:bg-rose-700');
     els.recordBtn.classList.add('bg-slate-900', 'hover:bg-slate-800');
     els.recordBtnDot.classList.remove('hidden');
-    els.recordBtnText.textContent = 'Stop Recording';
+    els.recordBtnText.textContent = 'রেকর্ড বন্ধ করুন (Stop)';
     els.micIconRing.classList.add('ring-4', 'ring-rose-200', 'scale-105');
     els.recordStatus.textContent = 'Recording: 0:00';
   } else {
     els.recordBtn.classList.add('bg-rose-600', 'hover:bg-rose-700');
     els.recordBtn.classList.remove('bg-slate-900', 'hover:bg-slate-800');
     els.recordBtnDot.classList.add('hidden');
-    els.recordBtnText.textContent = 'Record Bangla Audio';
+    els.recordBtnText.textContent = 'বাংলা রেকর্ড করুন (Record)';
     els.micIconRing.classList.remove('ring-4', 'ring-rose-200', 'scale-105');
-    els.recordStatus.textContent = 'Click to record directly from your microphone';
+    els.recordStatus.textContent = 'ক্লিক করে সরাসরি মাইক্রোফোনে বাংলায় বলুন';
   }
   updateControlsAvailability();
 }
@@ -792,6 +839,8 @@ for (const radio of els.taskRadios) {
 }
 
 els.loadModelBtn.addEventListener('click', triggerModelLoad);
+els.stopLoadBtn.addEventListener('click', stopAllWork);
+els.stopProcessingBtn.addEventListener('click', stopAllWork);
 els.modelSelect.addEventListener('change', () => {
   const modelId = els.modelSelect.value;
   els.activeModelLabel.textContent = modelId;
@@ -820,11 +869,11 @@ async function copyOutputText() {
   if (state.copyResetTimerId !== null) {
     clearTimeout(state.copyResetTimerId);
   }
-  els.copyBtnText.textContent = 'Copied!';
+  els.copyBtnText.textContent = 'কপি হয়েছে! (Copied)';
   state.copyResetTimerId = window.setTimeout(() => {
     state.copyResetTimerId = null;
     els.copyBtnText.textContent =
-      state.task === 'translate' ? 'Copy English Text' : 'Copy Bangla Text';
+      state.task === 'translate' ? 'Copy English Text' : 'বাংলা লেখা কপি করুন';
   }, 2000);
 }
 
@@ -841,6 +890,39 @@ function triggerFileDownload(content, filename, mimeType) {
 }
 
 els.copyBtn.addEventListener('click', copyOutputText);
+
+els.googleTranslateBtn.addEventListener('click', async () => {
+  const text = els.outputText.value.trim();
+  if (!text) return;
+
+  const sl = state.task === 'transcribe' ? 'bn' : 'auto';
+  const encoded = encodeURIComponent(text);
+
+  if (encoded.length <= 4500) {
+    window.open(
+      `https://translate.google.com/?sl=${sl}&tl=en&text=${encoded}&op=translate`,
+      '_blank',
+      'noopener,noreferrer'
+    );
+    return;
+  }
+
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    els.outputText.focus();
+    els.outputText.select();
+    document.execCommand('copy');
+  }
+  showError(
+    'লেখাটি বড় হওয়ায় ক্লিপবোর্ডে কপি করা হয়েছে — Google Translate ট্যাবে গিয়ে Paste (Ctrl+V) করুন।'
+  );
+  window.open(
+    `https://translate.google.com/?sl=${sl}&tl=en&op=translate`,
+    '_blank',
+    'noopener,noreferrer'
+  );
+});
 
 els.downloadTxtBtn.addEventListener('click', () => {
   const text = els.outputText.value.trim();
@@ -869,17 +951,27 @@ async function init() {
   updateTaskUI();
   updateControlsAvailability();
 
+  let hasWebGPU = false;
   if ('gpu' in navigator) {
     try {
       const adapter = await navigator.gpu.requestAdapter();
-      els.runtimeCapabilityNote.textContent = adapter
-        ? 'WebGPU detected (GPU acceleration available)'
-        : 'No WebGPU adapter found (will use WASM)';
+      hasWebGPU = Boolean(adapter);
+      els.runtimeCapabilityNote.textContent = hasWebGPU
+        ? 'WebGPU পাওয়া গেছে (দ্রুত GPU মোড চালু)'
+        : 'WebGPU পাওয়া যায়নি (WASM মোড ব্যবহার হবে)';
     } catch {
-      els.runtimeCapabilityNote.textContent = 'WebGPU blocked (will use WASM)';
+      els.runtimeCapabilityNote.textContent = 'WebGPU ব্লকড (WASM মোড ব্যবহার হবে)';
     }
   } else {
-    els.runtimeCapabilityNote.textContent = 'WebGPU not supported here (will use WASM)';
+    els.runtimeCapabilityNote.textContent = 'WebGPU নেই (WASM মোড ব্যবহার হবে)';
+  }
+
+  // If device lacks WebGPU and nothing has loaded yet, automatically select compact WASM default
+  if (!hasWebGPU && !state.modelLoaded && !state.isModelLoading) {
+    els.modelSelect.value = 'Xenova/whisper-small';
+    els.runtimeSelect.value = 'wasm';
+    els.activeModelLabel.textContent = 'Xenova/whisper-small';
+    updateControlsAvailability();
   }
 }
 

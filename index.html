@@ -1,15 +1,15 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="bn">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Bangla Speech to English Translator — Local Browser AI</title>
+  <title>বাংলা অডিও থেকে বাংলা লেখা — Bangla Speech to Text</title>
   <meta
     name="description"
-    content="Translate or transcribe Bangla (Bengali) audio to English text or Bangla script 100% locally in your browser using Whisper Small and WebGPU/WASM."
+    content="Convert Bangla (Bengali) speech or audio files directly into Bangla script (or English text) 100% free and privately inside your browser."
   />
 
-  <!-- Google Fonts for crisp Latin & Bengali typography -->
+  <!-- Google Fonts for crisp Bengali & Latin typography -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -24,7 +24,7 @@
       theme: {
         extend: {
           fontFamily: {
-            sans: ['Inter', 'Noto Sans Bengali', 'system-ui', 'sans-serif'],
+            sans: ['Noto Sans Bengali', 'Inter', 'system-ui', 'sans-serif'],
             bengali: ['Noto Sans Bengali', 'Inter', 'system-ui', 'sans-serif'],
           },
         },
@@ -48,14 +48,13 @@
       <div>
         <div class="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">
           <span class="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true"></span>
-          100% Private · Zero Server Cost · Runs in Browser
+          ১০০% ফ্রি · আপনার ব্রাউজারেই চলে (100% Private)
         </div>
         <h1 class="mt-3 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-          Bangla Audio to English Translator
+          বাংলা অডিও থেকে বাংলা লেখা
         </h1>
         <p class="mt-1.5 text-sm text-slate-600 sm:text-base">
-          Transcribe <span class="font-bengali font-medium text-slate-800">বাংলা</span> speech and translate directly to English text (or keep Bangla script) using
-          <code class="rounded bg-slate-200/70 px-1.5 py-0.5 text-xs font-medium text-slate-800">Xenova/whisper-small</code>.
+          বাংলা ভয়েস বা অডিও ফাইল থেকে সরাসরি <strong class="text-slate-900">বাংলা লেখা (Bangla Script)</strong> তৈরি করুন — প্রয়োজনে ইংরেজিতেও অনুবাদ করতে পারবেন।
         </p>
       </div>
 
@@ -79,10 +78,10 @@
         <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 id="model-heading" class="text-base font-semibold text-slate-900">
-              AI Speech Model (<span id="activeModelLabel" class="font-mono text-sm">Xenova/whisper-small</span>)
+              AI স্পিচ মডেল (<span id="activeModelLabel" class="font-mono text-sm">onnx-community/whisper-small</span>)
             </h2>
             <p class="mt-0.5 text-xs text-slate-600">
-              Downloads once and <strong>caches locally</strong> in your browser (Cache API / IndexedDB) for fast reuse on future visits.
+              শুধু <strong>প্রথমবার</strong> ডাউনলোড হয়ে আপনার ব্রাউজারে সেভ (cache) হয়ে থাকবে — পরের বার সাথে সাথে চালু হবে।
             </p>
           </div>
 
@@ -93,20 +92,20 @@
               class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
               title="Choose accuracy vs speed"
             >
-              <option value="Xenova/whisper-small" selected>Xenova/whisper-small (Accurate · Default)</option>
-              <option value="onnx-community/whisper-small">whisper-small WebGPU q4 (Fast GPU)</option>
-              <option value="Xenova/whisper-base">whisper-base (Faster CPU/WASM)</option>
-              <option value="Xenova/whisper-tiny">whisper-tiny (Fastest · Lightest)</option>
+              <option value="onnx-community/whisper-small" selected>whisper-small Fast GPU (বাংলা সেরা)</option>
+              <option value="Xenova/whisper-small">Xenova/whisper-small (Standard)</option>
+              <option value="Xenova/whisper-base">whisper-base (দ্রুত / কম মেমোরি)</option>
+              <option value="Xenova/whisper-tiny">whisper-tiny (সবচেয়ে দ্রুত)</option>
             </select>
 
             <label for="runtimeSelect" class="sr-only">Execution backend</label>
             <select
               id="runtimeSelect"
               class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 shadow-sm focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
-              title="WASM q8 is compact for CPU; WebGPU runs much faster on supported GPUs (especially with whisper-small WebGPU q4)"
+              title="WebGPU runs fast on supported GPUs; WASM q8 works on any device"
             >
-              <option value="wasm" selected>WASM (q8 · Fast Download)</option>
-              <option value="webgpu">WebGPU (Fast GPU · q4/fp32)</option>
+              <option value="webgpu" selected>WebGPU (Fast GPU · q4)</option>
+              <option value="wasm">WASM (q8 · CPU Fallback)</option>
             </select>
 
             <button
@@ -116,6 +115,15 @@
             >
               Load Model
             </button>
+
+            <button
+              id="stopLoadBtn"
+              type="button"
+              class="hidden items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-rose-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600"
+            >
+              <span class="h-2 w-2 rounded-xs bg-white" aria-hidden="true"></span>
+              Stop (থামান)
+            </button>
           </div>
         </div>
 
@@ -123,7 +131,7 @@
         <div id="progressContainer" class="mt-4">
           <div class="mb-1.5 flex items-center justify-between text-xs">
             <span id="progressLabel" class="font-medium text-slate-700 truncate pr-3" aria-live="polite">
-              Ready to download model when you upload, record, or click Load Model.
+              অডিও আপলোড, রেকর্ড অথবা Load Model চাপলে মডেল প্রস্তুত হবে।
             </span>
             <span id="progressPercent" class="font-mono font-semibold text-slate-700 tabular-nums shrink-0">0%</span>
           </div>
@@ -147,8 +155,8 @@
       <!-- 2. Audio Input Card (Upload + Live Mic) -->
       <section aria-labelledby="input-heading" class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <div class="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-          <h2 id="input-heading" class="text-base font-semibold text-slate-900">1. Provide Bangla Audio</h2>
-          <span class="text-xs text-slate-500">Supports MP3, WAV, M4A, OGG &amp; live mic</span>
+          <h2 id="input-heading" class="text-base font-semibold text-slate-900">১. বাংলা অডিও দিন (Upload or Record)</h2>
+          <span class="text-xs text-slate-500">MP3, WAV, M4A, OGG ও লাইভ মাইক্রোফোন</span>
         </div>
 
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -172,10 +180,10 @@
               </svg>
             </div>
             <p class="text-sm font-semibold text-slate-800">
-              Drag &amp; drop audio file here
+              অডিও ফাইল এখানে টেনে আনুন
             </p>
             <p class="mt-1 text-xs text-slate-500">
-              or <span class="font-medium text-emerald-700 underline underline-offset-2">browse from device</span> (MP3, WAV, M4A, OGG)
+              অথবা <span class="font-medium text-emerald-700 underline underline-offset-2">ফাইল বাছাই করুন</span> (MP3, WAV, M4A, OGG)
             </p>
           </div>
 
@@ -197,11 +205,11 @@
               class="inline-flex items-center justify-center gap-2 rounded-lg bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <span id="recordBtnDot" class="hidden h-2.5 w-2.5 animate-pulse rounded-full bg-white" aria-hidden="true"></span>
-              <span id="recordBtnText">Record Bangla Audio</span>
+              <span id="recordBtnText">বাংলা রেকর্ড করুন (Record)</span>
             </button>
 
             <p id="recordStatus" class="mt-2 text-xs text-slate-500 tabular-nums" aria-live="polite">
-              Click to record directly from your microphone
+              ক্লিক করে সরাসরি মাইক্রোফোনে বাংলায় বলুন
             </p>
           </div>
         </div>
@@ -218,7 +226,7 @@
               type="button"
               class="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:opacity-50 shrink-0"
             >
-              Translate to English
+              বাংলা লেখায় রূপান্তর করুন
             </button>
           </div>
           <audio id="audioPlayer" controls class="mt-3 w-full h-10"></audio>
@@ -236,25 +244,25 @@
       <section aria-labelledby="output-heading" class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 id="output-heading" class="text-base font-semibold text-slate-900">2. Output &amp; Export</h2>
+            <h2 id="output-heading" class="text-base font-semibold text-slate-900">২. ফলাফল ও ডাউনলোড (Output &amp; Export)</h2>
             <p id="taskHint" class="mt-0.5 text-xs text-slate-500">
-              Active mode: <code class="rounded bg-slate-100 px-1 py-0.5 text-slate-700">language: "bengali", task: "translate"</code>
+              Active mode: <code class="rounded bg-slate-100 px-1 py-0.5 text-slate-700">language: "bengali", task: "transcribe"</code>
             </p>
           </div>
 
-          <!-- Output Language/Task Toggle -->
+          <!-- Output Language/Task Toggle (Default: Bangla Script) -->
           <fieldset class="inline-flex rounded-xl bg-slate-100 p-1 ring-1 ring-inset ring-slate-200" aria-label="Output mode">
             <legend class="sr-only">Choose output mode</legend>
             <label class="cursor-pointer">
-              <input type="radio" name="taskMode" value="translate" checked class="peer sr-only" />
+              <input type="radio" name="taskMode" value="transcribe" checked class="peer sr-only" />
               <span class="block rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-600 transition peer-checked:bg-white peer-checked:text-emerald-700 peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-600">
-                English Text
+                বাংলা লেখা (Bangla)
               </span>
             </label>
             <label class="cursor-pointer">
-              <input type="radio" name="taskMode" value="transcribe" class="peer sr-only" />
+              <input type="radio" name="taskMode" value="translate" class="peer sr-only" />
               <span class="block rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-600 transition peer-checked:bg-white peer-checked:text-emerald-700 peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-600">
-                Bangla Script (<span class="font-bengali">বাংলা</span>)
+                English Text
               </span>
             </label>
           </fieldset>
@@ -271,9 +279,19 @@
               <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
               <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8v4a4 4 0 0 0-4 4H4Z"></path>
             </svg>
-            <span id="processingMessage" class="font-medium">Translating Bangla audio to English…</span>
+            <span id="processingMessage" class="font-medium">বাংলা অডিও থেকে লেখা তৈরি হচ্ছে…</span>
           </div>
-          <span id="processingTimer" class="font-mono text-emerald-800 tabular-nums">0.0s</span>
+          <div class="flex items-center gap-2.5 shrink-0">
+            <span id="processingTimer" class="font-mono text-emerald-800 tabular-nums">0.0s</span>
+            <button
+              id="stopProcessingBtn"
+              type="button"
+              class="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-rose-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600"
+            >
+              <span class="h-2 w-2 rounded-xs bg-white" aria-hidden="true"></span>
+              Stop (থামান)
+            </button>
+          </div>
         </div>
 
         <!-- Main Result Textarea -->
@@ -283,8 +301,8 @@
           rows="7"
           readonly
           dir="auto"
-          placeholder="Your translated English text (or Bangla script) will appear here…"
-          class="w-full resize-y rounded-xl border border-slate-200 bg-slate-50/70 p-4 font-sans text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+          placeholder="আপনার বাংলা লেখা (অথবা ইংরেজি অনুবাদ) এখানে দেখা যাবে…"
+          class="w-full resize-y rounded-xl border border-slate-200 bg-slate-50/70 p-4 font-sans text-base leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
         ></textarea>
 
         <!-- Action Buttons -->
@@ -300,7 +318,7 @@
                 <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
               </svg>
-              <span id="copyBtnText">Copy English Text</span>
+              <span id="copyBtnText">বাংলা লেখা কপি করুন</span>
             </button>
 
             <button
@@ -320,6 +338,16 @@
             >
               Download .SRT
             </button>
+
+            <button
+              id="googleTranslateBtn"
+              type="button"
+              disabled
+              class="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700 shadow-sm transition hover:bg-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-40"
+              title="Open accurate English translation in Google Translate"
+            >
+              Translate to English (Google)
+            </button>
           </div>
 
           <span id="wordCount" class="text-xs text-slate-500 tabular-nums">0 words</span>
@@ -328,7 +356,7 @@
         <!-- Timestamped Segments Preview -->
         <details id="segmentsDetails" class="mt-4 hidden rounded-xl border border-slate-200 bg-slate-50/60">
           <summary class="cursor-pointer select-none px-4 py-2.5 text-xs font-semibold text-slate-700 hover:text-slate-900">
-            Timestamped Segments (<span id="segmentCount">0</span>)
+            সময়সহ অংশসমূহ / Timestamped Segments (<span id="segmentCount">0</span>)
           </summary>
           <ul id="segmentsList" class="divide-y divide-slate-200 border-t border-slate-200 px-4 py-2 text-xs"></ul>
         </details>
@@ -338,18 +366,18 @@
     <footer class="mt-8 border-t border-slate-200 pt-5 text-center text-xs text-slate-500">
       Powered by
       <a
-        href="https://huggingface.co/Xenova/whisper-small"
+        href="https://huggingface.co/onnx-community/whisper-small"
         target="_blank"
         rel="noopener noreferrer"
         class="font-medium text-slate-700 underline underline-offset-2 hover:text-emerald-700"
-      >Xenova/whisper-small</a>
+      >Whisper Small</a>
       &amp;
       <a
         href="https://huggingface.co/docs/transformers.js"
         target="_blank"
         rel="noopener noreferrer"
         class="font-medium text-slate-700 underline underline-offset-2 hover:text-emerald-700"
-      >Transformers.js</a>. All audio stays on your device.
+      >Transformers.js</a>. আপনার অডিও ফাইল কখনোই কোনো সার্ভারে পাঠানো হয় না।
     </footer>
   </div>
 
