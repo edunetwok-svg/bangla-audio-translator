@@ -799,6 +799,7 @@ function startInstantVoiceTyping() {
   recognition.interimResults = true;
 
   let finalTranscript = '';
+  let autoFallbackToWhisper = false;
   state.speechRecognition = recognition;
   state.shouldKeepListening = true;
   state.lastResult = null;
@@ -837,8 +838,13 @@ function startInstantVoiceTyping() {
   recognition.addEventListener('error', (event) => {
     if (event.error === 'no-speech') return;
     state.shouldKeepListening = false;
-    if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+    if (event.error === 'not-allowed') {
       showError('মাইক্রোফোন অনুমতি দেওয়া হয়নি — ব্রাউজার সেটিংস থেকে Mic Allow করুন।');
+    } else if (
+      (event.error === 'network' || event.error === 'service-not-allowed') &&
+      !finalTranscript.trim()
+    ) {
+      autoFallbackToWhisper = true;
     } else if (event.error !== 'aborted') {
       showError(
         `Instant Voice ত্রুটি (${event.error})। অফলাইন মোডের জন্য "Record Clip for Offline AI Model" ব্যবহার করুন।`
@@ -862,6 +868,12 @@ function startInstantVoiceTyping() {
     }
     state.speechRecognition = null;
     setRecordingUI(false);
+
+    if (autoFallbackToWhisper) {
+      els.micModeSelect.value = 'whisper';
+      startRecording();
+      return;
+    }
 
     const text = els.outputText.value.trim();
     if (text) {
@@ -1234,9 +1246,11 @@ els.downloadSrtBtn.addEventListener('click', () => {
 // ---------- Startup Capability Check ----------
 
 async function init() {
-  if (!getSpeechRecognitionCtor()) {
+  const isEdge = /\bEdg\//i.test(navigator.userAgent);
+  const hasSpeechApi = Boolean(getSpeechRecognitionCtor());
+  if (!hasSpeechApi || isEdge) {
     const instantOpt = els.micModeSelect.querySelector('option[value="instant"]');
-    if (instantOpt) {
+    if (instantOpt && !hasSpeechApi) {
       instantOpt.disabled = true;
       instantOpt.textContent = 'Instant Voice (এই ব্রাউজারে সাপোর্ট নেই)';
     }
